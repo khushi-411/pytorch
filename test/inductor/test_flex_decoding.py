@@ -1187,6 +1187,29 @@ class TestFlexDecoding(InductorTestCase):
         )
 
     @supported_platform
+    @skip_on_cpu
+    def test_mask_mod_specialized_symint_offset(self, device):
+        def run(q, k, v, q_offset):
+            torch._check(q_offset == S - 1)
+
+            def mask_mod(b, h, q_idx, kv_idx):
+                return kv_idx <= q_idx + q_offset
+
+            block_mask = create_block_mask(
+                mask_mod, None, None, q.size(-2), k.size(-2), device=device
+            )
+            return flex_attention(q, k, v, block_mask=block_mask)
+
+        q = torch.randn(B, 8, 1, D, device=device, dtype=torch.float16)
+        k = torch.randn(B, 8, S, D, device=device, dtype=torch.float16)
+        v = torch.randn(B, 8, S, D, device=device, dtype=torch.float16)
+
+        compiled_run = torch.compile(run, fullgraph=True, dynamic=True)
+        self.assertEqual(
+            compiled_run(q, k, v, S - 1), run(q, k, v, S - 1), atol=2e-2, rtol=2e-2
+        )
+
+    @supported_platform
     @parametrize_device_dtype("dtypes_fast")
     def test_load_from_bias_seq_only(self, device, dtype):
         bias = torch.randn(1, S, device=device, dtype=dtype)
