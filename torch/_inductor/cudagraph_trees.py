@@ -3086,6 +3086,12 @@ class CUDAGraphTreeManager:
         if self.user_invoked_mark_step():
             return True
 
+        # A compiled forward invoked during backward (e.g. activation checkpoint
+        # recomputation) bumps the dynamo generation, but it is part of the
+        # current iteration: later backward graphs still need the saved outputs.
+        if torch._C._current_graph_task_id() != -1:
+            return False
+
         return not self.running_forwards_with_pending_backwards
 
     def in_new_torch_compile_invocation(
