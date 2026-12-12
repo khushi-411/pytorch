@@ -1200,6 +1200,9 @@ class TestSympyFunctions(TestCase):
         self.assertEqual(FloorDiv(x * (y + 1) + z * (y + 1), y + 1), x + z)
         self.assertEqual(FloorDiv(x * y + x + y + 1, x + 1), y + 1)
         self.assertEqual(FloorDiv(x**2 + 2 * x + 1, x + 1), x + 1)
+        self.assertEqual(FloorDiv(2 * x * (y + 1), x * (y + 1)), 2)
+        self.assertEqual(FloorDiv(4 * x * (y + 1), 2 * x * (y + 1)), 2)
+        self.assertEqual(FloorDiv(4, x * (2 * y + 2) + 4), FloorDiv(2, x * y + x + 2))
 
     def test_modular_indexing_gcd_cancellation(self):
         x, y, z = sympy.symbols("x y z", integer=True, positive=True)
@@ -1211,6 +1214,9 @@ class TestSympyFunctions(TestCase):
         self.assertEqual(expr.args, (x, 1, 5))
         expr = ModularIndexing(x * y + x + y + 1, x + 1, 7)
         self.assertEqual(expr.args, (y + 1, 1, 7))
+        self.assertEqual(ModularIndexing(2 * x * (y + 1), x * (y + 1), 7), 2)
+        expr = ModularIndexing(x * (2 * y + 2), 4, 8)
+        self.assertEqual(expr.args, (x * y + x, 2, 8))
 
     def test_floordiv_gcd_nested_sizes_skips_simplify(self):
         s, b = sympy.symbols("s b", integer=True, positive=True)

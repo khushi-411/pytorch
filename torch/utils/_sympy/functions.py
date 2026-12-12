@@ -195,9 +195,9 @@ def simple_floordiv_gcd(p: sympy.Basic, q: sympy.Basic) -> sympy.Basic:
     when q is of the form q1 + q2 (instead of being already factored) it
     might be necessary to fall back on sympy.gcd.
 
-    To cancel the gcd, divide by the parts from _simple_floordiv_gcd_parts
-    rather than by n*e: SymPy may merge n into an Add factor of e
-    (e.g. 2*(y + 1) becomes 2*y + 2), which then no longer cancels.
+    To cancel the gcd, use _cancel_floordiv_gcd rather than dividing by n*e:
+    SymPy distributes a Number over an Add (e.g. 2*(y + 1) becomes 2*y + 2),
+    in n*e or in a partially divided p, after which the Add no longer cancels.
     """
     n, factors = _simple_floordiv_gcd_parts(p, q)
     return functools.reduce(operator.mul, factors, n)  # type: ignore[return-value]
@@ -233,6 +233,26 @@ def _simple_floordiv_gcd_parts(
         x for x in divisor_split if all(x in base_split for base_split in base_splits)
     ]
     return n, factors
+
+
+def _cancel_floordiv_gcd(
+    base: sympy.Basic, divisor: sympy.Basic, try_safe_gcd: bool
+) -> tuple[sympy.Basic, sympy.Basic] | None:
+    """Divides base and divisor by their gcd, or returns None if it is 1."""
+    n, factors = _simple_floordiv_gcd_parts(base, divisor)
+    if n != 1 or factors:
+        n *= math.prod(f for f in factors if f.is_Number)
+        e = sympy.Mul(*(f for f in factors if not f.is_Number))
+        terms = [t / n / e for t in sympy.Add.make_args(base)]
+        return sympy.Add(*terms), divisor / n / e
+    if not try_safe_gcd:
+        return None
+    gcd = safe_gcd(base, divisor)
+    if equal_valued(gcd, 1):
+        return None
+    return tuple(  # type: ignore[return-value]
+        a / gcd if a.is_Number else sympy.quo(a, gcd) for a in (base, divisor)
+    )
 
 
 # It would be nice to have assertions on whether or not inputs is_integer
@@ -345,16 +365,11 @@ class FloorDiv(sympy.Function):
                 )
 
         try:
-            n, factors = _simple_floordiv_gcd_parts(base, divisor)
-            if not equal_valued(functools.reduce(operator.mul, factors, n), 1):
-                for d in (n, *factors):
-                    base = sympy.Add(*[t / d for t in sympy.Add.make_args(base)])
-                    divisor = divisor / d
-                return FloorDiv(base, divisor)
-            if isinstance(divisor, sympy.Add):
-                gcd = safe_gcd(base, divisor)
-                if not equal_valued(gcd, 1):
-                    return FloorDiv(sympy.quo(base, gcd), sympy.quo(divisor, gcd))
+            cancelled = _cancel_floordiv_gcd(
+                base, divisor, try_safe_gcd=isinstance(divisor, sympy.Add)
+            )
+            if cancelled is not None:
+                return FloorDiv(*cancelled)
         except sympy.PolynomialError:
             pass  # https://github.com/pytorch/pytorch/issues/108276
 
@@ -391,17 +406,9 @@ class ModularIndexing(sympy.Function):
 
         try:
             if divisor != 1:
-                n, factors = _simple_floordiv_gcd_parts(base, divisor)
-                if not equal_valued(functools.reduce(operator.mul, factors, n), 1):
-                    for d in (n, *factors):
-                        base = sympy.Add(*[t / d for t in sympy.Add.make_args(base)])
-                        divisor = divisor / d
-                    return ModularIndexing(base, divisor, modulus)
-                gcd = safe_gcd(base, divisor)
-                if not equal_valued(gcd, 1):
-                    return ModularIndexing(
-                        sympy.quo(base, gcd), sympy.quo(divisor, gcd), modulus
-                    )
+                cancelled = _cancel_floordiv_gcd(base, divisor, try_safe_gcd=True)
+                if cancelled is not None:
+                    return ModularIndexing(*cancelled, modulus)
         except sympy.PolynomialError:
             pass  # https://github.com/pytorch/pytorch/issues/108276
 
